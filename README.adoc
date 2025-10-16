@@ -1,0 +1,99 @@
+
+# MCP PDF Search Server
+
+This MCP server provides document search It ingests PDF files, creates embeddings and stores the embedding using an embedded LLM, in its embedded vector database.
+
+The key design aspect is to have an excutable that has zero external dependency. That is, it should be a stand along server. 
+
+All interactions will be through API only, secured with ECDSA JWT authentication.
+
+## Architecture
+
+### Server Framework
+
+This MCP Server written in Golang will follow the MCP server protocol, see, https://modelcontextprotocol.io/docs/learn/server-concepts .
+write a mcp server in golang using  modelcontextprotocol/go-sdk 
+
+It will injest PDF files, extract texts from it, use pure open source libs like `rsc.io/pdf` .
+
+It should have a ECDSA JWT authentication.
+
+also use badger https://github.com/hypermodeinc/badger as its vector database. 
+
+Also should used a cgo embedded llama.cpp and use the `embeddinggemma:300m` for embedding. 
+Use the golang tcpipuk/llama-go, see, lib https://github.com/tcpipuk/llama-go for embedded cgo llama.cp
+
+
+## Server Configuration
+
+It will have a JSON/YAML configuration file. This file will be optionally passed as an argument to main. By default it will look for
+ `config.json` in the same dir, else revert to embeded config file, see, https://pkg.go.dev/embed 
+
+Configuration parameters like embedding model GGUF files, Data storage path, log data path, JWT admin public key, domain and port will be implemented.
+
+By default domain will be localhost or 127.0.0.1 , but if any other domain is provided it will use letsencrypt for SSL, see, golang.org/x/crypto/acme/autocert .
+
+
+## Authentication, Metering and Logging 
+
+The server authenticates the caller using a JWT token using asymmetric cryptography,using ECDSA. 
+The public key is provided in the configuration JSON/YAML file.
+
+The public claim of JWT payload should include `userId`, `domains` an array of allowed domain, can be set to any using "ANY" or "*".
+A `role` claim is a string that can be "user" or "admin". Admin role can reset token 
+quota.
+It should also have `validity` as Date field, `tokenQuota` as long integer, this will be compared compared with used tokens for metering.
+
+For logging slog will be used, see, https://go.dev/blog/slog
+
+## Admin Functions
+
+.Admin Functions
+. Blacklist user (revokes access prematuredly)
+. Reset token quota 
+. Show useage
+. List Users , quota used.
+
+with embedded 
+
+## User Functions
+
+Each call has a token budget, token used are returned with each call.
+
+.User Functions
+. Add PDF
+. Search Docs
+. Get PDF
+
+### Add PDF
+
+Add PDF Document: uploads a PDF document, the server creates a hash of the PDF file, and checks if the file hash exists. 
+
+If hash exists, it returns back the hash of the pdf for reference.
+
+If Not exist, extracts texts, in uses two collections one for the PDF file, another for extracted text. Both collections key will be the hash.
+
+The hash is SHA-256, see, `crypto/sha256` and encoded as Base-32, see, `encoding/base32` 
+
+text embedding is computed as follows:
+. Gets the chunck size, provided in config file.
+. Parses the text to convert to an string array, using punctuation marks such as comma, semi-colon and full stop. 
+. Trims extra spaces, that is, multiple spaces and tabs are converted to single space.
+. Creates a chunk by appending the string array, stops before the chunck exceeds the max chunk size.
+
+The chuncked data is then used to compute the embedding vector, the hash and embedding vectors are then stored in the vector database.
+
+### Search Docs
+
+User provides the search text, max matches as json file. 
+Receives the results with document hashes as source references, along with the text chunk.
+
+### Get PDF
+User provides a Hash, and gets back the pdf file.
+
+
+
+
+
+
+
